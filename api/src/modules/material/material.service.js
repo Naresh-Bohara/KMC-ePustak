@@ -115,96 +115,100 @@ class MaterialService {
         }
     };
 
-    getMaterials = async (filters = {}, userId, userRole) => {
-        try {
-            const {
-                page = 1,
-                limit = 10,
-                sortBy = 'createdAt',
-                sortOrder = 'desc',
-                search,
-                materialType,
-                faculty,
-                course,
-                academicSystem,
-                semester,
-                academicYear,
-                accessType,
-                ...queryFilters
-            } = filters;
+   getMaterials = async (filters = {}, userId, userRole) => {
+    try {
+        const {
+            page = 1,
+            limit = 10,
+            sortBy = 'createdAt',
+            sortOrder = 'desc',
+            search,
+            materialType,
+            faculty,
+            course,
+            academicSystem,
+            semester,
+            academicYear,
+            accessType,
+            fileType, 
+            ...queryFilters
+        } = filters;
 
-            let query = { ...queryFilters };
+        let query = { ...queryFilters };
 
-            // Admin sees all materials regardless of status
-            if (userRole !== 'admin') {
-                query.status = 'approved';
+        // Admin sees all materials regardless of status
+        if (userRole !== 'admin') {
+            query.status = 'approved';
 
-                // For non-admin users, handle private material access
-                const user = await UserModel.findById(userId).select('accessedMaterials');
-                const accessedMaterialIds = user.accessedMaterials.map(access => access.materialId);
+            // For non-admin users, handle private material access
+            const user = await UserModel.findById(userId).select('accessedMaterials');
+            const accessedMaterialIds = user.accessedMaterials.map(access => access.materialId);
 
-                // Show public materials OR private materials that user has accessed
-                query.$and = [
-                    {
-                        $or: [
-                            { accessType: 'public' },
-                            {
-                                accessType: 'private',
-                                _id: { $in: accessedMaterialIds }
-                            },
-                            { accessType: 'request-based' } // request-based materials are visible but need approval
-                        ]
-                    }
-                ];
-            }
-
-            if (materialType) query.materialType = materialType;
-            if (faculty) query.faculty = faculty;
-            if (course) query.course = course;
-            if (academicSystem) query.academicSystem = academicSystem;
-            if (semester) query.semester = semester;
-            if (academicYear) query.academicYear = academicYear;
-            if (accessType) query.accessType = accessType;
-
-            if (search) {
-                query.$or = [
-                    { title: { $regex: search, $options: 'i' } },
-                    { description: { $regex: search, $options: 'i' } }
-                ];
-            }
-
-            const sort = {};
-            sort[sortBy] = sortOrder === 'desc' ? -1 : 1;
-
-            const [materials, total] = await Promise.all([
-                StudyMaterialModel.find(query)
-                    .populate('faculty', 'name code')
-                    .populate('course', 'name code')
-                    .populate('uploadedBy', 'name email')
-                    .sort(sort)
-                    .skip((page - 1) * limit)
-                    .limit(limit),
-                StudyMaterialModel.countDocuments(query)
-            ]);
-
-            const totalPages = Math.ceil(total / limit);
-
-            return {
-                materials: materials.map(material => this.formatMaterialResponse(material)),
-                pagination: {
-                    currentPage: parseInt(page),
-                    totalPages,
-                    totalMaterials: total,
-                    hasNext: page < totalPages,
-                    hasPrev: page > 1,
-                    limit: parseInt(limit)
+            // Show public materials OR private materials that user has accessed
+            query.$and = [
+                {
+                    $or: [
+                        { accessType: 'public' },
+                        {
+                            accessType: 'private',
+                            _id: { $in: accessedMaterialIds }
+                        },
+                        { accessType: 'request-based' } // request-based materials are visible but need approval
+                    ]
                 }
-            };
-
-        } catch (exception) {
-            throw exception;
+            ];
         }
-    };
+
+        // All filter 
+        if (fileType) query.fileType = fileType;
+        
+        if (materialType) query.materialType = materialType;
+        if (faculty) query.faculty = faculty;
+        if (course) query.course = course;
+        if (academicSystem) query.academicSystem = academicSystem;
+        if (semester) query.semester = semester;
+        if (academicYear) query.academicYear = academicYear;
+        if (accessType) query.accessType = accessType;
+
+        if (search) {
+            query.$or = [
+                { title: { $regex: search, $options: 'i' } },
+                { description: { $regex: search, $options: 'i' } }
+            ];
+        }
+
+        const sort = {};
+        sort[sortBy] = sortOrder === 'desc' ? -1 : 1;
+
+        const [materials, total] = await Promise.all([
+            StudyMaterialModel.find(query)
+                .populate('faculty', 'name code')
+                .populate('course', 'name code')
+                .populate('uploadedBy', 'name email')
+                .sort(sort)
+                .skip((page - 1) * limit)
+                .limit(limit),
+            StudyMaterialModel.countDocuments(query)
+        ]);
+
+        const totalPages = Math.ceil(total / limit);
+
+        return {
+            materials: materials.map(material => this.formatMaterialResponse(material)),
+            pagination: {
+                currentPage: parseInt(page),
+                totalPages,
+                totalMaterials: total,
+                hasNext: page < totalPages,
+                hasPrev: page > 1,
+                limit: parseInt(limit)
+            }
+        };
+
+    } catch (exception) {
+        throw exception;
+    }
+};
 
     getMaterialById = async (materialId, userId) => {
         try {
@@ -416,54 +420,80 @@ class MaterialService {
         }
     };
 
-    // NEW METHOD: Get materials I have access to (including verified private ones)
+    //  Get materials I have access to (including verified private ones)
     getMyAccessedMaterials = async (userId, filters = {}) => {
-        try {
-            const {
-                page = 1,
-                limit = 10,
-                ...queryFilters
-            } = filters;
+    try {
+        const {
+            page = 1,
+            limit = 10,
+            materialType,    
+            faculty,          
+            course,          
+            academicSystem,  
+            semester,        
+            academicYear,    
+            accessType,      
+            fileType,      
+            search,          
+            ...queryFilters
+        } = filters;
 
-            // Get user's accessed material IDs
-            const user = await UserModel.findById(userId).select('accessedMaterials');
-            const accessedMaterialIds = user.accessedMaterials.map(access => access.materialId);
+        // Get user's accessed material IDs
+        const user = await UserModel.findById(userId).select('accessedMaterials');
+        const accessedMaterialIds = user.accessedMaterials.map(access => access.materialId);
 
-            let query = {
-                _id: { $in: accessedMaterialIds },
-                status: 'approved',
-                ...queryFilters
-            };
+        let query = {
+            _id: { $in: accessedMaterialIds },
+            status: 'approved',
+            ...queryFilters
+        };
 
-            const [materials, total] = await Promise.all([
-                StudyMaterialModel.find(query)
-                    .populate('faculty', 'name code')
-                    .populate('course', 'name code')
-                    .populate('uploadedBy', 'name email')
-                    .sort({ createdAt: -1 })
-                    .skip((page - 1) * limit)
-                    .limit(limit),
-                StudyMaterialModel.countDocuments(query)
-            ]);
+        //  ALL FILTERS
+        if (materialType) query.materialType = materialType;
+        if (faculty) query.faculty = faculty;
+        if (course) query.course = course;
+        if (academicSystem) query.academicSystem = academicSystem;
+        if (semester) query.semester = semester;
+        if (academicYear) query.academicYear = academicYear;
+        if (accessType) query.accessType = accessType;
+        if (fileType) query.fileType = fileType;
 
-            const totalPages = Math.ceil(total / limit);
-
-            return {
-                materials: materials.map(material => this.formatMaterialResponse(material)),
-                pagination: {
-                    currentPage: parseInt(page),
-                    totalPages,
-                    totalMaterials: total,
-                    hasNext: page < totalPages,
-                    hasPrev: page > 1,
-                    limit: parseInt(limit)
-                }
-            };
-
-        } catch (exception) {
-            throw exception;
+        if (search) {
+            query.$or = [
+                { title: { $regex: search, $options: 'i' } },
+                { description: { $regex: search, $options: 'i' } }
+            ];
         }
-    };
+
+        const [materials, total] = await Promise.all([
+            StudyMaterialModel.find(query)
+                .populate('faculty', 'name code')
+                .populate('course', 'name code')
+                .populate('uploadedBy', 'name email')
+                .sort({ createdAt: -1 })
+                .skip((page - 1) * limit)
+                .limit(limit),
+            StudyMaterialModel.countDocuments(query)
+        ]);
+
+        const totalPages = Math.ceil(total / limit);
+
+        return {
+            materials: materials.map(material => this.formatMaterialResponse(material)),
+            pagination: {
+                currentPage: parseInt(page),
+                totalPages,
+                totalMaterials: total,
+                hasNext: page < totalPages,
+                hasPrev: page > 1,
+                limit: parseInt(limit)
+            }
+        };
+
+    } catch (exception) {
+        throw exception;
+    }
+};
 
     updateMaterial = async (materialId, data, userId, userRole) => {
         try {

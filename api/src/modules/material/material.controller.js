@@ -266,7 +266,7 @@ class MaterialController {
         }
     };
 
-    // NEW METHOD: Get materials I have access to (including verified private ones)
+    //  Get materials I have access to (including verified private ones)
     getMyAccessedMaterials = async (req, res, next) => {
         try {
             const result = await materialSvc.getMyAccessedMaterials(req.loggedInUser._id, req.query);
